@@ -10,8 +10,12 @@ import sys
 REPO = 'LLucas88/bi-saas'
 ISSUER = 'https://token.actions.githubusercontent.com'
 IDENTITY = 'https://github.com/LLucas88/bi-saas/.github/workflows/image-candidates.yml@refs/heads/codex/p6-ci-validation'
-OLD = {'previous': 'sha256:efa3cb44739465be594a3e14c5e00e748ed410e3de6af53e6219e0610ae085b3',
-       'incompatible': 'sha256:3fca1dd8bcdd850256ad07f8fd5b17e8ca4ce9766551d241bab2e3912ceaefb3'}
+ORIGINAL_MANIFEST = {'previous': 'sha256:efa3cb44739465be594a3e14c5e00e748ed410e3de6af53e6219e0610ae085b3',
+                     'incompatible': 'sha256:3fca1dd8bcdd850256ad07f8fd5b17e8ca4ce9766551d241bab2e3912ceaefb3'}
+# Config hashes independently verified from the SHA256-bound docker-save archive.
+# Classic Docker reports config ID; Desktop containerd reports manifest ID.
+OLD = {'previous': 'sha256:6c04fae3bad769232ab9fcc113e86da096b37af870c1f03bd062b64ba0dbcdc8',
+       'incompatible': 'sha256:257136e7d35763ef0f1fc393db28f14a40714f983bacf87332674b09242cf5f1'}
 OUT = Path('supply-evidence')
 
 
@@ -100,7 +104,8 @@ def build():
         validate_ref(ref)
         manifest['images'][role] = {'ref': ref, 'image_id': local_id, 'scan_clean': clean,
             'origin': 'original-local-import-no-source-provenance' if role in OLD else 'ci-verified-source-build',
-            'source_sha': None if role in OLD else sha}
+            'source_sha': None if role in OLD else sha,
+            'original_manifest': ORIGINAL_MANIFEST.get(role)}
         (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     print('Private candidates published; NOT production release approval')
 
