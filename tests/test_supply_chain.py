@@ -72,3 +72,16 @@ def test_release_gate_requires_all_repaired_artifacts_and_signatures():
         assert not fn({r: e for r, e in images.items() if r != role})
         assert not fn({**images, role: {'scan_clean': False, 'signature_verified': True}})
     assert not fn({**images, 'repaired': {'scan_clean': True}})
+
+
+def test_dependency_contract_allows_only_line_ending_normalization(tmp_path):
+    module = runpy.run_path(str(ROOT / 'scripts/verify_dependency_contract.py'))
+    left, right = tmp_path / 'left', tmp_path / 'right'
+    left.mkdir(); right.mkdir()
+    for name in ('requirements.lock', 'pyproject.toml'):
+        (left / name).write_bytes(b'package==1.2\nother==3.4\n')
+        (right / name).write_bytes(b'package==1.2\r\nother==3.4\r\n')
+    module['verify'](left, right)
+    (right / 'requirements.lock').write_bytes(b'package==1.3\r\nother==3.4\r\n')
+    with pytest.raises(ValueError):
+        module['verify'](left, right)

@@ -6,7 +6,8 @@ FROM ${PATCHED_RUNTIME_IMAGE}
 LABEL org.opencontainers.image.revision="" io.bi.origin="security-rebuild-of-original-v3014"
 USER root
 COPY --from=original /workspace /original-workspace
+COPY scripts/verify_dependency_contract.py /verify-contract.py
 # Preserve the entire original application tree; only its runtime is replaced.
 # Rebuilding with a different dependency contract is deliberately rejected.
-RUN diff /workspace/requirements.lock /original-workspace/requirements.lock && diff /workspace/pyproject.toml /original-workspace/pyproject.toml && rm -rf /workspace && mv /original-workspace /workspace
+RUN python /verify-contract.py /workspace /original-workspace && rm /verify-contract.py && rm -rf /workspace && mv /original-workspace /workspace
 USER app

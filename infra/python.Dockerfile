@@ -4,7 +4,8 @@ WORKDIR /workspace
 ARG PIP_INDEX_URL=https://pypi.org/simple
 COPY pyproject.toml requirements.lock ./
 COPY core/__init__.py ./core/__init__.py
-RUN --mount=type=cache,target=/root/.cache/pip pip install -c requirements.lock . && adduser -D -u 10001 app
+COPY infra/pip-toolchain.lock /tmp/pip-toolchain.lock
+RUN --mount=type=cache,target=/root/.cache/pip pip install --require-hashes -r /tmp/pip-toolchain.lock && rm /tmp/pip-toolchain.lock && pip install -c requirements.lock . && adduser -D -u 10001 app
 COPY core ./core
 COPY apps/api ./apps/api
 COPY apps/platform-api ./apps/platform-api
@@ -29,6 +30,7 @@ COPY scripts/verify-p6-restore.py ./scripts/verify-p6-restore.py
 COPY scripts/verify-p6-backup.py ./scripts/verify-p6-backup.py
 COPY scripts/release_evidence.py scripts/verify-p6-browser.py scripts/verify-p6-rollback.py ./scripts/
 COPY scripts/supply_chain.py ./scripts/supply_chain.py
+COPY scripts/verify_dependency_contract.py ./scripts/verify_dependency_contract.py
 COPY schema ./schema
 COPY docs ./docs
 COPY codex ./codex
