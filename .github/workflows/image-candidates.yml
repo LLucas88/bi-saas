@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       import_release:
-        description: Private draft release containing old-images.tar.gz
+        description: Private import prerelease containing old-images.tar.gz (not production)
         required: true
         type: string
       import_sha256:
