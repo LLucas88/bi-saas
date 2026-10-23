@@ -107,7 +107,7 @@ def build():
         tag = f'ghcr.io/llucas88/bi-saas-{package}:candidate-{os.environ["GITHUB_RUN_ID"]}-{role}'
         if role == 'repaired':
             run(['docker', 'build', '-f', '.local/publish-source/infra/repaired-v3014.Dockerfile',
-                 '--build-arg', 'ORIGINAL_IMAGE=' + OLD['previous'],
+                 '--build-arg', 'ORIGINAL_IMAGE=' + manifest['images']['previous']['ref'],
                  '--build-arg', 'PATCHED_RUNTIME_IMAGE=' + manifest['images']['current']['ref'],
                  '--label', 'org.opencontainers.image.source=https://github.com/' + REPO,
                  '-t', tag, '.local/publish-source'])
