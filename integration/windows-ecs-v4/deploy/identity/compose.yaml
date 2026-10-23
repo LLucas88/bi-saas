@@ -1,0 +1,55 @@
+name: bi-identity-isolated
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    volumes:
+      - identity_pg:/var/lib/postgresql/data
+      - ./secrets/pg_password:/run/secrets/pg_password:ro
+      - ./secrets/init-keycloak.sql:/docker-entrypoint-initdb.d/10-keycloak.sql:ro
+    networks: [database]
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U postgres -d keycloak']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging: &logs
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.7.5
+    restart: unless-stopped
+    command: [start, --http-enabled=true, --http-relative-path=/identity, --hostname=https://115.29.232.180/identity, --proxy-headers=xforwarded, --db=postgres, --health-enabled=true, --cache=local]
+    env_file: [./secrets/keycloak.env]
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak_app
+      JAVA_OPTS_KC_HEAP: '-Xms128m -Xmx512m'
+      KC_HTTP_POOL_MAX_THREADS: '24'
+      KC_DB_POOL_INITIAL_SIZE: '2'
+      KC_DB_POOL_MIN_SIZE: '2'
+      KC_DB_POOL_MAX_SIZE: '8'
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks:
+      database: {}
+      edge: {aliases: [bi-identity-keycloak]}
+    mem_limit: 896m
+    cpus: 1.0
+    pids_limit: 200
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *logs
+networks:
+  database: {internal: true}
+  edge:
+    external: true
+    name: bi-v4-ip-edge_default
+volumes:
+  identity_pg:

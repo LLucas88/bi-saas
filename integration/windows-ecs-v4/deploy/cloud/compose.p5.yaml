@@ -1,0 +1,3 @@
+services:
+  worker:
+    image: bi-v4-worker:p5-20261023

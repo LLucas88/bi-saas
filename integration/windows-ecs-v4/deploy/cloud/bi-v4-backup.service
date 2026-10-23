@@ -1,0 +1,10 @@
+[Unit]
+Description=Encrypted isolated BI backup and disposable restore verification
+After=docker.service
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/flock -n /opt/bi-v4-ops/backup.lock /usr/bin/python3 /opt/bi-v4-ops/ops_backup.py
+TimeoutStartSec=600
+NoNewPrivileges=true
+PrivateTmp=true

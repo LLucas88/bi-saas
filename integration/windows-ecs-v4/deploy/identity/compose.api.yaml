@@ -1,0 +1,35 @@
+services:
+  sessions:
+    image: redis:7-alpine
+    command: [redis-server, /run/secrets/redis.conf]
+    volumes: [./secrets/redis.conf:/run/secrets/redis.conf:ro]
+    networks: [sessions]
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    logging: {driver: json-file, options: {max-size: 10m, max-file: '3'}}
+  api:
+    image: bi-identity-api:20261023
+    env_file: [./secrets/api.env]
+    volumes:
+      - ./bindings.json:/run/bi/bindings.json:ro
+      - ./secrets/facts_dsn:/run/secrets/facts_dsn:ro
+    networks:
+      database: {}
+      sessions: {}
+      facts: {}
+      edge: {aliases: [bi-identity-api]}
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+    read_only: true
+    tmpfs: ['/tmp:size=32m,mode=1777']
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: {driver: json-file, options: {max-size: 10m, max-file: '3'}}
+networks:
+  sessions: {internal: true}
+  facts:
+    external: true
+    name: bi-v4-cloud-isolated_database

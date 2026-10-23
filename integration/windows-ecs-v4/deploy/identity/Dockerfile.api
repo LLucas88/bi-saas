@@ -1,0 +1,12 @@
+FROM bi-v4-receiver:p2-20261023
+USER root
+WORKDIR /workspace
+COPY requirements.lock pyproject.toml ./
+COPY core ./core
+RUN pip install --no-cache-dir -c requirements.lock .
+COPY migrations ./migrations
+COPY scripts/migrate.py ./scripts/migrate.py
+COPY integration/windows-ecs-v4 ./integration/windows-ecs-v4
+ENV PYTHONPATH=/workspace:/workspace/integration/windows-ecs-v4 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 10001:10001
+CMD ["uvicorn", "identity_app:app", "--app-dir", "integration/windows-ecs-v4/deploy/identity", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers"]

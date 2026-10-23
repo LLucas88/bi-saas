@@ -1,0 +1,34 @@
+services:
+  worker:
+    image: bi-v4-worker:p3-20261023
+    restart: unless-stopped
+    environment:
+      V4_WORKER_DSN_FILE: /run/secrets/worker_dsn
+      V4_STAGING_DIR: /raw
+    volumes:
+      - ./secrets/worker_dsn:/run/secrets/worker_dsn:ro
+      - raw_data:/raw:ro
+    networks: [database]
+    depends_on:
+      postgres: {condition: service_healthy}
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 64
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+  p3admin:
+    image: bi-v4-worker:p3-20261023
+    profiles: [tools]
+    user: "0:0"
+    entrypoint: [python, deploy/cloud/p3_admin.py]
+    volumes:
+      - ./secrets:/secrets
+      - ./registration.json:/registration.json:ro
+      - raw_data:/raw:ro
+    networks: [database]
+    mem_limit: 384m

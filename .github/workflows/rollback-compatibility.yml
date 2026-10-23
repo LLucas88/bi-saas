@@ -1,0 +1,55 @@
+name: Isolated rollback compatibility (no deployment)
+on:
+  workflow_dispatch:
+    inputs:
+      current_image:
+        description: Current application image repository@sha256 digest
+        required: true
+        type: string
+      previous_image:
+        description: Previous application image repository@sha256 digest
+        required: true
+        type: string
+      web_image:
+        description: Web application image repository@sha256 digest
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -c requirements.lock '.[test]'
+      - run: npm ci && npx playwright install --with-deps chromium
+      - run: docker build --target test -f infra/python.Dockerfile -t bi-rollback-fixtures .
+      - name: Verify actual immutable images against disposable PostgreSQL
+        env:
+          CURRENT_IMAGE: ${{ inputs.current_image }}
+          PREVIOUS_IMAGE: ${{ inputs.previous_image }}
+          WEB_IMAGE: ${{ inputs.web_image }}
+        run: |
+          python - <<'PY'
+          import os, re, subprocess, sys
+          images = [os.environ['CURRENT_IMAGE'], os.environ['PREVIOUS_IMAGE'], os.environ['WEB_IMAGE']]
+          for image in images:
+              if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[a-f0-9]{64}', image):
+                  raise SystemExit('An immutable repository@sha256 reference is required')
+              subprocess.run(['docker', 'pull', image], check=True)
+          subprocess.run([sys.executable, 'scripts/verify-p6-rollback.py', '--current-image', images[0],
+                          '--previous-image', images[1], '--web-image', images[2], '--test-image', 'bi-rollback-fixtures',
+                          '--report', 'rollback-report.json'], check=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rollback-compatibility-evidence
+          path: rollback-report*.json

@@ -1,0 +1,32 @@
+services:
+  metrics:
+    image: bi-v4-metrics:p4-20261023
+    restart: unless-stopped
+    environment:
+      V4_METRICS_DSN_FILE: /run/secrets/metrics_dsn
+    volumes:
+      - ./secrets/metrics_dsn:/run/secrets/metrics_dsn:ro
+    networks:
+      database: {}
+      edge:
+        aliases: [bi-v4-metrics]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+  p4admin:
+    image: bi-v4-metrics:p4-20261023
+    profiles: [tools]
+    user: "0:0"
+    entrypoint: [python, deploy/cloud/p4_admin.py]
+    volumes:
+      - ./secrets:/secrets
+      - ./p4-registration.json:/p4-registration.json:ro
+    networks: [database]
+    mem_limit: 256m

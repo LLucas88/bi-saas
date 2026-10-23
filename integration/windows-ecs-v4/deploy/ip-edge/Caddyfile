@@ -1,0 +1,33 @@
+{
+    admin off
+    default_sni 115.29.232.180
+}
+
+https://115.29.232.180 {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+            profile shortlived
+        }
+    }
+    header X-Content-Type-Options nosniff
+    handle /health/edge {
+        respond "HTTPS edge ready; see /health/live for receiver liveness" 200
+    }
+    @receiver path /v1/ingest/* /health/live
+    handle /v1/bi/* {
+        request_body {
+            max_size 8KB
+        }
+        reverse_proxy bi-v4-metrics:8000
+    }
+    handle @receiver {
+        request_body {
+            max_size 51MB
+        }
+        reverse_proxy bi-v4-receiver:8000
+    }
+    handle {
+        respond "Ingestion service not ready" 503
+    }
+}

@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily isolated BI backup and restore verification at Beijing 02:00
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Shanghai
+Persistent=true
+[Install]
+WantedBy=timers.target

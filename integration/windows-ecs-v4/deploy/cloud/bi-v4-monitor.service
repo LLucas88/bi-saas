@@ -1,0 +1,10 @@
+[Unit]
+Description=Isolated BI monitor and durable alert journal
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/flock -n /opt/bi-v4-ops/monitor.lock /usr/bin/python3 /opt/bi-v4-ops/ops_monitor.py
+TimeoutStartSec=120
+NoNewPrivileges=true
+PrivateTmp=true
