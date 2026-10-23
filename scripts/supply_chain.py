@@ -17,6 +17,28 @@ ORIGINAL_MANIFEST = {'previous': 'sha256:efa3cb44739465be594a3e14c5e00e748ed410e
 OLD = {'previous': 'sha256:6c04fae3bad769232ab9fcc113e86da096b37af870c1f03bd062b64ba0dbcdc8',
        'incompatible': 'sha256:257136e7d35763ef0f1fc393db28f14a40714f983bacf87332674b09242cf5f1'}
 OUT = Path('supply-evidence')
+ORIGINAL_V3014_REF = 'ghcr.io/llucas88/bi-saas-runtime@sha256:70d324b32d4cecadf9751c4ffd3fe170e9620e2ca8783a11f3a88ecff1fc9d73'
+TREE_PROBE = """import hashlib,pathlib
+root=pathlib.Path('/workspace'); h=hashlib.sha256()
+for p in sorted(root.rglob('*')):
+ if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc':
+  h.update(str(p.relative_to(root)).encode()+b'\\0'+p.read_bytes()+b'\\0')
+print(h.hexdigest())
+"""
+
+
+def application_hash(ref):
+    return output(['docker', 'run', '--rm', '--network', 'none', '--read-only', ref, 'python', '-c', TREE_PROBE])
+
+
+def validate_repair(original, repaired):
+    if not re.fullmatch('[a-f0-9]{64}', original) or original != repaired:
+        raise ValueError('ORIGINAL_APPLICATION_TREE_MUST_MATCH')
+
+
+def release_eligible(images):
+    return all(images.get(r, {}).get('scan_clean') is True and images.get(r, {}).get('signature_verified') is True
+               for r in ('current', 'web', 'repaired'))
 
 
 def validate_ref(ref):
@@ -80,10 +102,21 @@ def build():
     for ref in OLD.values():
         assert image_id(ref) == ref
     manifest = {'source_sha': sha, 'import_archive_sha256': expected, 'release_ready': False, 'images': {}}
-    for role in ('current', 'web', 'previous', 'incompatible'):
+    for role in ('current', 'web', 'previous', 'incompatible', 'repaired'):
         package = 'web' if role == 'web' else 'runtime'
         tag = f'ghcr.io/llucas88/bi-saas-{package}:candidate-{os.environ["GITHUB_RUN_ID"]}-{role}'
-        if role in OLD:
+        if role == 'repaired':
+            run(['docker', 'build', '-f', '.local/publish-source/infra/repaired-v3014.Dockerfile',
+                 '--build-arg', 'ORIGINAL_IMAGE=' + OLD['previous'],
+                 '--build-arg', 'PATCHED_RUNTIME_IMAGE=' + manifest['images']['current']['ref'],
+                 '--label', 'org.opencontainers.image.source=https://github.com/' + REPO,
+                 '-t', tag, '.local/publish-source'])
+            original_hash, repaired_hash = application_hash(OLD['previous']), application_hash(tag)
+            validate_repair(original_hash, repaired_hash)
+            manifest['repair_evidence'] = {'original_config': OLD['previous'],
+                'original_application_sha256': original_hash, 'repaired_application_sha256': repaired_hash,
+                'repair_recipe_sha': sha, 'not_original_artifact': True}
+        elif role in OLD:
             run(['docker', 'tag', OLD[role], tag])
         else:
             dockerfile = 'apps/web/Dockerfile' if role == 'web' else 'infra/python.Dockerfile'
@@ -103,8 +136,9 @@ def build():
         ref = next(r for r in refs if r.startswith(tag.split(':')[0] + '@'))
         validate_ref(ref)
         manifest['images'][role] = {'ref': ref, 'image_id': local_id, 'scan_clean': clean,
-            'origin': 'original-local-import-no-source-provenance' if role in OLD else 'ci-verified-source-build',
-            'source_sha': None if role in OLD else sha,
+            'origin': ('security-rebuild-of-original-v3014' if role == 'repaired' else
+                       'original-local-import-no-source-provenance' if role in OLD else 'ci-verified-source-build'),
+            'source_sha': None if role in OLD or role == 'repaired' else sha,
             'original_manifest': ORIGINAL_MANIFEST.get(role)}
         (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     print('Private candidates published; NOT production release approval')
@@ -128,14 +162,14 @@ def sign():
                                  '--certificate-oidc-issuer', issuer, ref], capture_output=True, text=True)
         (OUT / (label + '.txt')).write_text(result.stdout + result.stderr)
         assert result.returncode != 0 and ('expected' in result.stderr.lower() or 'match' in result.stderr.lower()), 'NEGATIVE_VERIFICATION_NOT_PROVEN'
-    manifest['release_ready'] = all(manifest['images'][r]['scan_clean'] for r in ('current', 'web', 'previous'))
+    manifest['release_ready'] = release_eligible(manifest['images'])
     (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2))
 
 
 def security_gate():
     manifest = json.loads((OUT / 'manifest.json').read_text())
     assert all(e.get('signature_verified') for e in manifest['images'].values()), 'SIGNATURE_REQUIRED'
-    assert manifest['release_ready'], 'HIGH_CRITICAL_OR_UNKNOWN_VULNERABILITIES_BLOCK_RELEASE'
+    assert release_eligible(manifest['images']), 'HIGH_CRITICAL_OR_UNKNOWN_VULNERABILITIES_BLOCK_RELEASE'
 
 
 if __name__ == '__main__':

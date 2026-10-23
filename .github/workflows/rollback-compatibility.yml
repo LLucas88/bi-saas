@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       previous_image:
-        description: Previous application image repository@sha256 digest
+        description: Security-rebuilt v3014 candidate repository@sha256 digest (not original)
         required: true
         type: string
       web_image:
@@ -56,9 +56,11 @@ jobs:
           supply.OUT.mkdir(exist_ok=True)
           images = [os.environ[k] for k in ('CURRENT_IMAGE', 'PREVIOUS_IMAGE', 'WEB_IMAGE', 'INCOMPATIBLE_IMAGE')]
           clean = []
-          for role, image in zip(('current', 'previous', 'web', 'incompatible'), images):
+          images.append(supply.ORIGINAL_V3014_REF)
+          for role, image in zip(('current', 'repaired', 'web', 'incompatible', 'previous'), images):
               supply.validate_ref(image)  # Only approved repository@sha256: references.
-              origin = 'original-local-import-no-source-provenance' if role in supply.OLD else 'ci-verified-source-build'
+              origin = ('security-rebuild-of-original-v3014' if role == 'repaired' else
+                        'original-local-import-no-source-provenance' if role in supply.OLD else 'ci-verified-source-build')
               evidence = supply.output(['cosign', 'verify', '--certificate-identity', supply.IDENTITY,
                   '--certificate-oidc-issuer', supply.ISSUER, '-a', 'origin=' + origin, image])
               (supply.OUT / (role + '-signature.json')).write_text(evidence)
@@ -66,6 +68,11 @@ jobs:
               if role in supply.OLD:
                   assert supply.image_id(image) == supply.OLD[role], 'ORIGINAL_IMAGE_REQUIRED'
               clean.append(supply.scan(image, role))
+          original_hash, repaired_hash = supply.application_hash(images[4]), supply.application_hash(images[1])
+          supply.validate_repair(original_hash, repaired_hash)
+          (supply.OUT / 'repair-proof.json').write_text(json.dumps({'original_application_sha256': original_hash,
+              'repaired_application_sha256': repaired_hash, 'original_security_clean': clean[4],
+              'original_image': images[4], 'repaired_image': images[1]}))
           subprocess.run([sys.executable, 'scripts/verify-p6-rollback.py', '--current-image', images[0],
                           '--previous-image', images[1], '--web-image', images[2], '--test-image', 'bi-rollback-fixtures',
                           '--report', 'rollback-report.json'], check=True)

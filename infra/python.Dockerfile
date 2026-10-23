@@ -1,10 +1,10 @@
-FROM python:3.12-slim AS runtime
+FROM python:3.12-alpine@sha256:b658b05ce9c4eb97ec6fc19424818a1f31993659c2b505a532f470e83807815d AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/workspace
 WORKDIR /workspace
 ARG PIP_INDEX_URL=https://pypi.org/simple
 COPY pyproject.toml requirements.lock ./
 COPY core/__init__.py ./core/__init__.py
-RUN --mount=type=cache,target=/root/.cache/pip pip install -c requirements.lock . && useradd --uid 10001 --create-home app
+RUN --mount=type=cache,target=/root/.cache/pip pip install -c requirements.lock . && adduser -D -u 10001 app
 COPY core ./core
 COPY apps/api ./apps/api
 COPY apps/platform-api ./apps/platform-api
@@ -21,7 +21,7 @@ USER app
 
 FROM runtime AS test
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache postgresql17-client
 RUN --mount=type=cache,target=/root/.cache/pip pip install -c requirements.lock pytest httpx ruff pyyaml
 COPY tests ./tests
 COPY integration/windows-ecs-v4 ./integration/windows-ecs-v4

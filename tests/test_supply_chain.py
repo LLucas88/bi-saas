@@ -54,3 +54,21 @@ def test_negative_rollback_requires_specific_reason_and_unchanged_schema():
                          (1, {**good, 'schema_after': 'v3013'})]:
         with pytest.raises(ValueError):
             fn(code, report)
+
+
+def test_repair_requires_identical_original_application_tree():
+    fn = gate()['validate_repair']
+    fn('a'*64, 'a'*64)
+    for a, b in [('', ''), ('a'*64, 'b'*64), ('short', 'short')]:
+        with pytest.raises(ValueError):
+            fn(a, b)
+
+
+def test_release_gate_requires_all_repaired_artifacts_and_signatures():
+    fn = gate()['release_eligible']
+    images = {r: {'scan_clean': True, 'signature_verified': True} for r in ('current', 'web', 'repaired')}
+    assert fn(images)
+    for role in images:
+        assert not fn({r: e for r, e in images.items() if r != role})
+        assert not fn({**images, role: {'scan_clean': False, 'signature_verified': True}})
+    assert not fn({**images, 'repaired': {'scan_clean': True}})
