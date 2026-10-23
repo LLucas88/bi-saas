@@ -38,9 +38,15 @@ jobs:
         run: |
           docker pull caddy:2.11.7-alpine
           python scripts/verify-p6-ingress.py --caddy-image "$(docker image inspect caddy:2.11.7-alpine --format '{{.Id}}')" --python-image bi-v3-test-tests
+      - name: Release this runner's completed database test fixtures
+        run: docker compose -f compose.test.yaml -f compose.sources-test.yaml down -v --remove-orphans
       - run: python scripts/init-env.py && docker compose up --build -d --wait --wait-timeout 240
       - run: python scripts/setup-keycloak.py && python scripts/provision-local.py
       - run: npx playwright install --with-deps chromium && npm run test:e2e
+      - run: node scripts/smoke-p1.cjs
+      - run: python scripts/check-session-isolation.py
+      - name: Release this runner's main fixture before isolated acceptance
+        run: docker compose down -v --remove-orphans
       - name: Mandatory authenticated browser acceptance in isolated services
         run: python scripts/verify-p6-browser.py --python-image bi-v3-python:local --web-image bi-saas-v3-web --test-image bi-v3-test-tests
       - uses: actions/upload-artifact@v4
@@ -48,8 +54,6 @@ jobs:
         with:
           name: real-data-browser-evidence
           path: .local/p6-data-browser-report.json
-      - run: node scripts/smoke-p1.cjs
-      - run: python scripts/check-session-isolation.py
       - if: always()
         run: |
           docker compose -f compose.test.yaml -f compose.sources-test.yaml down -v

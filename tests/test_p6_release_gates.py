@@ -70,3 +70,13 @@ def test_manual_rollback_workflow_requires_two_immutable_artifacts():
     gate = [s for s in workflow['jobs']['compatibility']['steps'] if 'verify-p6-rollback.py' in s.get('run', '')]
     assert len(gate) == 1 and 'if' not in gate[0] and not gate[0].get('continue-on-error')
     assert '@sha256:' in gate[0]['run']
+
+
+def test_ci_releases_its_main_fixture_before_independent_browser_stack():
+    steps = yaml.safe_load((ROOT / '.github/workflows/p0.yml').read_text())['jobs']['bootstrap']['steps']
+    commands = [s.get('run', '') for s in steps]
+    smoke = next(i for i, c in enumerate(commands) if 'node scripts/smoke-p1.cjs' in c)
+    session = next(i for i, c in enumerate(commands) if 'python scripts/check-session-isolation.py' in c)
+    cleanup = commands.index('docker compose down -v --remove-orphans')
+    isolated = next(i for i, c in enumerate(commands) if 'scripts/verify-p6-browser.py' in c)
+    assert smoke < cleanup < isolated and session < cleanup

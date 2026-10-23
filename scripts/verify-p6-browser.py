@@ -211,6 +211,17 @@ def main():
         except Exception:
             # Only this project's service states; no environments, tokens or account files.
             print(run(command + ['ps', '--all', '--format', '{{.Service}} {{.State}} {{.Health}}']).strip(), flush=True)
+            for service in ('scheduler', 'sync-worker', 'export-worker'):
+                cid = run(command + ['ps', '-q', service]).strip()
+                if cid:
+                    logs = json.loads(run(['docker', 'inspect', cid]))[0]['State'].get('Health', {}).get('Log', [])
+                    for item in logs[-2:]:
+                        detail = item.get('Output', '')
+                        for key, value in env.items():
+                            if value and any(word in key for word in ('PASSWORD', 'SECRET', 'TOKEN', 'EMAIL')):
+                                detail = detail.replace(value, '[REDACTED]')
+                        detail = re.sub(r'https?://\S+|redis://\S+|postgresql[^\s]*', '[URL]', detail)
+                        print(json.dumps({'service': service, 'health_exit': item['ExitCode'], 'detail': detail[-600:]}), flush=True)
             # Exception type / SQLSTATE / code locations only; never exception text,
             # environment, local variables or credentials. Runs only in this disposable project.
             diagnostic = subprocess.run(command + ['exec', '-T', 'scheduler', 'python', '-c', WORKER_DIAGNOSTIC],
