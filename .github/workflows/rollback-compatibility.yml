@@ -6,6 +6,10 @@ on:
         description: Current application image repository@sha256 digest
         required: true
         type: string
+      incompatible_image:
+        description: Original v3013 negative-control digest
+        required: true
+        type: string
       previous_image:
         description: Previous application image repository@sha256 digest
         required: true
@@ -16,10 +20,11 @@ on:
         type: string
 permissions:
   contents: read
+  packages: read
 jobs:
   compatibility:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,25 +36,53 @@ jobs:
       - run: pip install -c requirements.lock '.[test]'
       - run: npm ci && npx playwright install --with-deps chromium
       - run: docker build --target test -f infra/python.Dockerfile -t bi-rollback-fixtures .
+      - run: python scripts/install-supply-tools.py
+      - name: Private registry login
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Verify actual immutable images against disposable PostgreSQL
         env:
           CURRENT_IMAGE: ${{ inputs.current_image }}
           PREVIOUS_IMAGE: ${{ inputs.previous_image }}
           WEB_IMAGE: ${{ inputs.web_image }}
+          INCOMPATIBLE_IMAGE: ${{ inputs.incompatible_image }}
         run: |
           python - <<'PY'
-          import os, re, subprocess, sys
-          images = [os.environ['CURRENT_IMAGE'], os.environ['PREVIOUS_IMAGE'], os.environ['WEB_IMAGE']]
-          for image in images:
-              if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[a-f0-9]{64}', image):
-                  raise SystemExit('An immutable repository@sha256 reference is required')
+          import json, os, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          import supply_chain as supply
+          supply.OUT.mkdir(exist_ok=True)
+          images = [os.environ[k] for k in ('CURRENT_IMAGE', 'PREVIOUS_IMAGE', 'WEB_IMAGE', 'INCOMPATIBLE_IMAGE')]
+          clean = []
+          for role, image in zip(('current', 'previous', 'web', 'incompatible'), images):
+              supply.validate_ref(image)  # Only approved repository@sha256: references.
+              origin = 'original-local-import-no-source-provenance' if role in supply.OLD else 'ci-verified-source-build'
+              evidence = supply.output(['cosign', 'verify', '--certificate-identity', supply.IDENTITY,
+                  '--certificate-oidc-issuer', supply.ISSUER, '-a', 'origin=' + origin, image])
+              (supply.OUT / (role + '-signature.json')).write_text(evidence)
               subprocess.run(['docker', 'pull', image], check=True)
+              if role in supply.OLD:
+                  assert supply.image_id(image) == supply.OLD[role], 'ORIGINAL_IMAGE_REQUIRED'
+              clean.append(supply.scan(image, role))
           subprocess.run([sys.executable, 'scripts/verify-p6-rollback.py', '--current-image', images[0],
                           '--previous-image', images[1], '--web-image', images[2], '--test-image', 'bi-rollback-fixtures',
                           '--report', 'rollback-report.json'], check=True)
+          negative = subprocess.run([sys.executable, 'scripts/verify-p6-rollback.py', '--current-image', images[0],
+                          '--previous-image', images[3], '--web-image', images[2], '--test-image', 'bi-rollback-fixtures',
+                          '--report', 'rollback-report-negative.json'])
+          supply.validate_negative(negative.returncode, json.loads(Path('rollback-report-negative.json').read_text()))
+          Path('rollback-report-summary.json').write_text(json.dumps({'compatibility': 'PASS',
+              'negative_control': 'PASS', 'security_clean': all(clean[:3]), 'production_approved': False}))
+          assert all(clean[:3]), 'VULNERABILITIES_BLOCK_PRODUCTION_ROLLBACK'
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: rollback-compatibility-evidence
-          path: rollback-report*.json
+          path: |
+            rollback-report*.json
+            supply-evidence/
+      - if: always()
+        run: docker logout ghcr.io
