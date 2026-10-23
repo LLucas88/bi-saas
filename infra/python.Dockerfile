@@ -24,6 +24,7 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.cache/pip pip install -c requirements.lock pytest httpx ruff pyyaml
 COPY tests ./tests
+COPY integration/windows-ecs-v4 ./integration/windows-ecs-v4
 COPY scripts/verify-p6-restore.py ./scripts/verify-p6-restore.py
 COPY scripts/verify-p6-backup.py ./scripts/verify-p6-backup.py
 COPY scripts/release_evidence.py scripts/verify-p6-browser.py scripts/verify-p6-rollback.py ./scripts/

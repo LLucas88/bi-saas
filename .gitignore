@@ -15,3 +15,7 @@ playwright-report/
 *.tsbuildinfo
 .local/
 *.dump
+integration/**/secrets/
+integration/**/*.dpapi
+integration/**/*.xlsx
+integration/**/registration.json

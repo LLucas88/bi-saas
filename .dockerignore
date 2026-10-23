@@ -12,3 +12,7 @@ node_modules
 **/.pytest_cache
 **/.ruff_cache
 test-results
+**/secrets
+**/*.dpapi
+**/*.xlsx
+**/registration.json

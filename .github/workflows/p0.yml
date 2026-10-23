@@ -1,5 +1,7 @@
 name: P0-P6 security gates
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   bootstrap:
     runs-on: ubuntu-latest
@@ -49,4 +51,6 @@ jobs:
       - run: node scripts/smoke-p1.cjs
       - run: python scripts/check-session-isolation.py
       - if: always()
-        run: docker compose -f compose.test.yaml -f compose.sources-test.yaml down -v; docker compose down
+        run: |
+          docker compose -f compose.test.yaml -f compose.sources-test.yaml down -v
+          if [ -f .env ]; then docker compose down; fi
