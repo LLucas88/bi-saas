@@ -52,7 +52,22 @@ def test_authorization_bridge(security, monkeypatch, tmp_path, case, expected):
     assert len(calls) == (1 if expected == 200 else 0)
 
 
-def test_real_sample_through_oidc_worker_and_restricted_reader(security, monkeypatch, tmp_path):
+@pytest.fixture(params=['synthetic-ci', 'real-local'])
+def crm_sample(request):
+    import os
+    import hashlib
+    if request.param == 'synthetic-ci':
+        from crm_fixture import workbook
+        return workbook(), '999991', 'Synthetic CI'
+    path = os.getenv('V4_REAL_SAMPLE')
+    if not path and not Path('/input/sample.xlsx').is_file():
+        pytest.skip('Manual real business sample acceptance: supply V4_REAL_SAMPLE; CI uses synthetic-ci')
+    blob = Path(path or '/input/sample.xlsx').read_bytes()
+    assert hashlib.sha256(blob).hexdigest() == 'b7a348aca3ac4f0a191a422e6a85a63fb1056ecdab34e3fcfbe20b0e2e13babc'
+    return blob, '1356675', '打杂陈'
+
+
+def test_sample_through_oidc_worker_and_restricted_reader(security, monkeypatch, tmp_path, crm_sample):
     import hashlib
     import json
     import os
@@ -71,9 +86,8 @@ def test_real_sample_through_oidc_worker_and_restricted_reader(security, monkeyp
     host = os.environ['TEST_DATABASE_HOST']
     monkeypatch.setenv('V4_WORKER_DSN', f'postgresql://bi_v4_worker:isolated-worker@{host}/bi_v3_test')
     monkeypatch.setenv('V4_METRICS_DSN', f'postgresql://bi_v4_metrics:isolated-metrics@{host}/bi_v3_test')
-    blob = Path('/input/sample.xlsx').read_bytes()
+    blob, source_brand, source_name = crm_sample
     digest = hashlib.sha256(blob).hexdigest()
-    assert digest == 'b7a348aca3ac4f0a191a422e6a85a63fb1056ecdab34e3fcfbe20b0e2e13babc'
     (tmp_path / 'real.xlsx').write_bytes(blob)
     collector = uuid4()
     with psycopg.connect(admin) as db:
@@ -81,11 +95,11 @@ def test_real_sample_through_oidc_worker_and_restricted_reader(security, monkeyp
         db.execute("ALTER ROLE bi_v4_worker PASSWORD 'isolated-worker'")
         db.execute("ALTER ROLE bi_v4_metrics PASSWORD 'isolated-metrics'")
         db.execute("INSERT INTO ingest.collectors VALUES(%s,%s,'crm_brand_day',%s,true,true)", (collector, a['tenant'], uuid4().hex*2))
-        db.execute("INSERT INTO ingest.crm_routes(collector_id,tenant_id,brand_id,brand_name,crm_brand_id) VALUES(%s,%s,'1356675','打杂陈','65380125')", (collector, a['tenant']))
+        db.execute("INSERT INTO ingest.crm_routes(collector_id,tenant_id,brand_id,brand_name,crm_brand_id) VALUES(%s,%s,%s,%s,'65380125')", (collector, a['tenant'], source_brand, source_name))
         db.execute("INSERT INTO ingest.batches(collector_id,tenant_id,feed,test_only,client_key,digest,private_name,size_bytes,captured_at) VALUES(%s,%s,'crm_brand_day',true,%s,%s,'real.xlsx',%s,'2026-10-13T03:02:48Z')", (collector, a['tenant'], uuid4().hex*2, digest, len(blob)))
     assert worker.process(worker.claim(), tmp_path) == 'succeeded'
     mapping = tmp_path / 'bindings.json'
-    mapping.write_text(json.dumps({'version': 1, 'bindings': [{'tenant_id': str(a['tenant']), 'brand_id': str(a['brands'][0]), 'source_brand_id': '1356675', 'approved_by': 'isolated-test', 'reason': 'user approved sample only'}]}))
+    mapping.write_text(json.dumps({'version': 1, 'bindings': [{'tenant_id': str(a['tenant']), 'brand_id': str(a['brands'][0]), 'source_brand_id': source_brand, 'approved_by': 'isolated-test', 'reason': 'explicit isolated sample fixture'}]}))
     monkeypatch.setenv('V4_OIDC_BINDINGS_FILE', str(mapping))
     metrics_api.engine.cache_clear()
 
@@ -95,7 +109,7 @@ def test_real_sample_through_oidc_worker_and_restricted_reader(security, monkeyp
     assert result.status_code == 200, result.text
     data = result.json()
     assert data['test_only'] and data['publication'] == 'isolated_only'
-    source = crm_parser.parse(blob, '1356675', '打杂陈')
+    source = crm_parser.parse(blob, source_brand, source_name)
     assert len(data['rows']) == len(source) == 90
     for expected, actual in zip(source, data['rows']):
         assert expected['day'] == actual['day']
