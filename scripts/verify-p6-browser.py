@@ -20,6 +20,21 @@ import yaml
 from release_evidence import validate_data_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKER_DIAGNOSTIC = """import json,traceback
+from pathlib import Path
+from core.health import check_database,redis_client
+from core.config import settings
+from core.pipelines.scheduler import tick
+from core.pipelines.celery_app import app
+for name,fn in [('database',check_database),('redis',lambda:redis_client().ping()),
+                ('tick',lambda:tick(settings().database_url,settings().redis_url)),
+                ('publish',lambda:app.send_task('bootstrap.probe',queue='sync-bootstrap',expires=30))]:
+ try:
+  fn(); print(json.dumps({'probe':name,'status':'ok'}))
+ except Exception as exc:
+  print(json.dumps({'probe':name,'error_type':type(exc).__name__,'sqlstate':getattr(exc,'sqlstate',None),
+   'frames':[(Path(f.filename).name,f.lineno,f.name) for f in traceback.extract_tb(exc.__traceback__)]}))
+"""
 
 
 def free_ports():
@@ -196,6 +211,12 @@ def main():
         except Exception:
             # Only this project's service states; no environments, tokens or account files.
             print(run(command + ['ps', '--all', '--format', '{{.Service}} {{.State}} {{.Health}}']).strip(), flush=True)
+            # Exception type / SQLSTATE / code locations only; never exception text,
+            # environment, local variables or credentials. Runs only in this disposable project.
+            diagnostic = subprocess.run(command + ['exec', '-T', 'scheduler', 'python', '-c', WORKER_DIAGNOSTIC],
+                cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+            if diagnostic.returncode == 0:
+                print(diagnostic.stdout, flush=True)
             raise
         finally:
             Path(args.report).write_text(json.dumps(report, indent=2))
