@@ -50,3 +50,23 @@ OIDC 未接入时身份端点默认拒绝；只开放本地健康状态。Celery
 平台 API 单独持有 bi_connector_admin 连接，源配置为只读挂载的本地受控登记簿/秘密文件。只接受预批准引用、固定 IP allowlist、CA/IP SAN 验证，源账户限制列级 SELECT。审批钉住配置和精确源 schema 指纹（包含精度、长度、可空性、主键）；修改需重新审批，结构异常暂停关联元数据并记录脱敏告警。
 
 不新增假 sync_run。预检异常复用平台隔离事件表，仅摘要哈希和原因码；返回 published=0。数据源绑定、组织路由和门店映射的归属不可原位重分配，历史迁移纠错需要单独流程。masking 仅是后续处理合同，P2 不通过 HTTP 返回原始行。部署和实际验收见 docs/18-P2-SOURCE-CONNECTORS.md、docs/19-P2-VERIFICATION.md。
+
+## ADR-013：P6 镜像漏洞修复与原件保全（2026-10-23）
+
+真实 Trivy 报告显示 Python runtime 的阻断漏洞来自 Debian 系统包，Web 阻断项来自 npm 自带依赖。
+Python 改为固定 digest 的官方 3.12 Alpine 镜像，依赖版本合同保持不变；测试层采用 PostgreSQL 17 客户端。
+这涉及 glibc/musl 变化，因此必须重新执行真实 PG/MySQL、Worker、TLS、OIDC、导出和浏览器验收，
+不能用依赖安装成功代替兼容性证据。官方变体说明：https://hub.docker.com/_/python 。
+Web 仍使用固定 digest 的 Node 22 Alpine；构建层保留 npm，独立运行层删除 npm/yarn 的实际工具文件，
+而非删除扫描元数据或忽略漏洞。运行 `node server.js` 的能力须经真实浏览器验证。
+
+用户批准另建 v3014 安全修复候选：保留原镜像/归档/扫描和签名，修复候选有独立 digest 与来源 annotation。
+在新 runtime 中复制原 `/workspace` 全目录，锁文件与 pyproject 必须一致，逐文件哈希验证应用目录未改变。
+不声称旧源码可追溯，也不将修复候选冒称原件。HIGH/CRITICAL/UNKNOWN 门槛不变，无 ignore-unfixed 或忽略清单。
+发布批准只评估明确标识的 current/Web/repaired 三个候选；原 v3014 仍记录其漏洞，原 v3013 仍执行拒绝反例。
+全部工作仅在独立构建/测试环境中执行，不部署，不修改既有服务。具体证据见 docs/33-P6-IMAGE-REMEDIATION.md。
+
+2026-10-26追加：官方pip26.2自带依赖仍触发真实扫描阻断，最终运行镜像不需要安装工具，
+因此从runtime完整卸载pip、移除ensurepip及bootstrap wheel。runtime-tools仅用于构建和测试，
+不得作为生产运行镜像。保留应用包及其元数据，镜像构建断言安装工具不存在；重新执行完整CI及扫描。
+锁文件比较仅容忍CRLF/LF编码差异，原应用目录的原始字节哈希仍必须完全一致。
