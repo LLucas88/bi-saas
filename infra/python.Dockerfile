@@ -1,4 +1,4 @@
-FROM python:3.12-alpine@sha256:b658b05ce9c4eb97ec6fc19424818a1f31993659c2b505a532f470e83807815d AS runtime
+FROM python:3.12-alpine@sha256:b658b05ce9c4eb97ec6fc19424818a1f31993659c2b505a532f470e83807815d AS runtime-tools
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/workspace
 WORKDIR /workspace
 ARG PIP_INDEX_URL=https://pypi.org/simple
@@ -20,7 +20,15 @@ COPY scripts/check-production-config.py ./scripts/check-production-config.py
 COPY scripts/provision.py ./scripts/provision.py
 USER app
 
-FROM runtime AS test
+FROM runtime-tools AS runtime
+USER root
+# Runtime never installs packages. Remove the installer and bundled bootstrap wheel,
+# including their vendored code; retain all application distributions and metadata.
+RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.12/ensurepip
+RUN python -c "import importlib.util; assert all(importlib.util.find_spec(n) is None for n in ('pip', 'ensurepip'))"
+USER app
+
+FROM runtime-tools AS test
 USER root
 RUN apk add --no-cache postgresql17-client
 RUN --mount=type=cache,target=/root/.cache/pip pip install -c requirements.lock pytest httpx ruff pyyaml
